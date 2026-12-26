@@ -932,22 +932,25 @@ def run_tool_attribution_conformance_checks(span_exporter):
         [1, 2],
     )
 
-    # A transient 503 is retried by the SDK before the first successful generation.
+    # The second generation is retried after a transient 503. Its request must
+    # retain the first tool result, and its tool call must link to the retry's
+    # successful generation rather than the preceding generation.
     _run_scripted_tool_attribution_case(
         span_exporter,
-        "tool_call_after_503_retry",
+        "two_generations_with_503_retry",
         [
+            (200, _scripted_function_call_response([("call-weather-003", "get_weather")], "resp-before-retry")),
             (
                 503,
                 {"error": {"code": 503, "message": "Transient service unavailable", "status": "UNAVAILABLE"}},
             ),
-            (200, _scripted_function_call_response([("call-weather-003", "get_weather")], "resp-after-retry")),
+            (200, _scripted_function_call_response([("call-forecast-003", "get_forecast")], "resp-after-retry")),
             (200, final_response),
         ],
-        [get_weather],
-        ["call-weather-003"],
-        3,
-        [0, 1],
+        tools,
+        ["call-weather-003", "call-forecast-003"],
+        4,
+        [1, 1, 2],
     )
 
 def run_chat_multimodal():
