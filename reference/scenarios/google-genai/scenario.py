@@ -880,6 +880,10 @@ def _run_scripted_tool_attribution_case(
     actual_function_response_counts = [
         _function_response_count(body) for body in request_bodies[1:]
     ]
+    if case_name == "two_generations_with_503_retry":
+        assert request_bodies[1] == request_bodies[2], (
+            "the retried generation must replay the same request, including prior tool results"
+        )
     assert actual_function_response_counts == expected_function_response_counts, (
         f"{case_name}: expected function-response history {expected_function_response_counts}, "
         f"observed {actual_function_response_counts}"
