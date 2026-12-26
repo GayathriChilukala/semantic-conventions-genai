@@ -13,18 +13,29 @@ scenarios:
     run: uv run --frozen --python 3.12 --project . python scenario.py
     expected_violations:
       - id: missing_attribute
-        context:
-          attribute: gen_ai.attribution.link_type
         reason: The attribute is proposed in semantic-conventions-genai PR #370 and is not in the registry yet.
       - id: missing_attribute
-        context:
-          attribute: gen_ai.attribution.link_type
         reason: The attribute is proposed in semantic-conventions-genai PR #370 and is not in the registry yet.
       - id: genai_expected_attribute_missing
         context:
           missing_attribute: gen_ai.response.finish_reasons
           operation: chat
         reason: The Interactions API exposes interaction status, not per-generation finish reasons.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.request.encoding_formats
+          operation: embeddings
+        reason: The Gemini embedContent API has no encoding format parameter.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.response.model
+          operation: embeddings
+        reason: The Gemini embedContent response does not include a model.
+      - id: genai_expected_attribute_missing
+        context:
+          missing_attribute: gen_ai.usage.input_tokens
+          operation: embeddings
+        reason: The SDK does not expose usage for embedContent.
       - id: genai_expected_attribute_missing
         context:
           missing_attribute: gen_ai.response.finish_reasons
