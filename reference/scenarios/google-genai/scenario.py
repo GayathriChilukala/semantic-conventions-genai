@@ -249,6 +249,7 @@ def _assert_real_tool_call_attribution(span_exporter, first_span, expected_tool_
         assert tool_span.parent.trace_id == parents[0].context.trace_id
         assert tool_span.parent.span_id == parents[0].context.span_id
 
+
 # Maps Google `MediaModality` values to the `gen_ai.usage.<modality>.*` suffix.
 _MODALITY_MAP = {
     "TEXT": "text",
@@ -885,6 +886,7 @@ def _run_scripted_tool_attribution_case(
 
 def run_tool_attribution_conformance_checks(span_exporter):
     """Cover shared-generation, split-generation, and retry attribution using the real SDK."""
+
     def get_weather(location: str) -> str:
         """Get the current weather."""
         return f"Sunny in {location}"
@@ -951,6 +953,7 @@ def run_tool_attribution_conformance_checks(span_exporter):
         4,
         [1, 1, 2],
     )
+
 
 def run_chat_multimodal():
     """Scenario: multimodal (text + image + audio) input, per-modality usage."""
@@ -1262,6 +1265,7 @@ def main():
     run_agent_interaction()
 
     flush_and_shutdown(tp, lp, mp)
+
 
 if __name__ == "__main__":
     main()
