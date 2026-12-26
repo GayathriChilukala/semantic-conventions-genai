@@ -901,10 +901,13 @@ def run_tool_attribution_conformance_checks(span_exporter):
         span_exporter,
         "two_calls_one_generation",
         [
-            (200, _scripted_function_call_response(
-                [("call-weather-001", "get_weather"), ("call-forecast-001", "get_forecast")],
-                "resp-shared",
-            )),
+            (
+                200,
+                _scripted_function_call_response(
+                    [("call-weather-001", "get_weather"), ("call-forecast-001", "get_forecast")],
+                    "resp-shared",
+                ),
+            ),
             (200, final_response),
         ],
         tools,
