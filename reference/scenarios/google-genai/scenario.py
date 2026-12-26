@@ -769,6 +769,11 @@ def _scripted_function_call_response(calls, response_id):
         ],
         "modelVersion": "gemini-2.0-flash",
         "responseId": response_id,
+        "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "totalTokenCount": 15,
+        },
     }
 
 
@@ -784,6 +789,11 @@ def _scripted_text_response(response_id):
         ],
         "modelVersion": "gemini-2.0-flash",
         "responseId": response_id,
+        "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "totalTokenCount": 15,
+        },
     }
 
 
