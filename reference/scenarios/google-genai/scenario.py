@@ -223,11 +223,7 @@ def _assert_real_tool_call_attribution(span_exporter, first_span, expected_tool_
     """Require an exact call-ID-to-generation match for every emitted execute_tool span."""
     spans = span_exporter.get_finished_spans()[first_span:]
     parents = [span for span in spans if span.name == "google_genai generate_content"]
-    generations = [
-        span
-        for span in spans
-        if span.attributes.get("gen_ai.operation.name") == "generate_content"
-    ]
+    generations = [span for span in spans if span.attributes.get("gen_ai.operation.name") == "generate_content"]
     tools = [span for span in spans if span.attributes.get("gen_ai.operation.name") == "execute_tool"]
 
     expected = dict(expected_tool_calls)
@@ -859,9 +855,7 @@ def _run_scripted_tool_attribution_case(
                 contents=f"Run the {case_name} attribution scenario.",
                 config=types.GenerateContentConfig(
                     tools=tools,
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                        maximum_remote_calls=5
-                    ),
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=5),
                 ),
             )
         assert response.candidates and response.text
@@ -877,9 +871,7 @@ def _run_scripted_tool_attribution_case(
     assert len(request_bodies) == expected_request_count, (
         f"{case_name}: expected {expected_request_count} HTTP requests, observed {len(request_bodies)}"
     )
-    actual_function_response_counts = [
-        _function_response_count(body) for body in request_bodies[1:]
-    ]
+    actual_function_response_counts = [_function_response_count(body) for body in request_bodies[1:]]
     if case_name == "two_generations_with_503_retry":
         assert request_bodies[1] == request_bodies[2], (
             "the retried generation must replay the same request, including prior tool results"
