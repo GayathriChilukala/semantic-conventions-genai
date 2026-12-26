@@ -747,6 +747,211 @@ def run_chat_tool_call(fail=False):
         print(f"    -> tool_call: {tool_call.name}" if tool_call else f"    -> {response.text[:60]}")
     return observed_tool_calls
 
+
+def _scripted_function_call_response(calls, response_id):
+    """Build a deterministic Gemini HTTP response containing the supplied function calls."""
+    return {
+        "candidates": [
+            {
+                "content": {
+                    "role": "model",
+                    "parts": [
+                        {
+                            "functionCall": {
+                                "id": call_id,
+                                "name": function_name,
+                                "args": {"location": "Seattle"},
+                            }
+                        }
+                        for call_id, function_name in calls
+                    ],
+                },
+                "finishReason": "STOP",
+                "index": 0,
+            }
+        ],
+        "modelVersion": "gemini-2.0-flash",
+        "responseId": response_id,
+    }
+
+
+def _scripted_text_response(response_id):
+    """Build the final text response after the SDK has submitted tool results."""
+    return {
+        "candidates": [
+            {
+                "content": {"role": "model", "parts": [{"text": "The requested tools completed."}]},
+                "finishReason": "STOP",
+                "index": 0,
+            }
+        ],
+        "modelVersion": "gemini-2.0-flash",
+        "responseId": response_id,
+    }
+
+
+def _function_response_count(request_body):
+    """Count function responses the SDK sends back in a subsequent generation request."""
+    return sum(
+        1
+        for content in request_body.get("contents", [])
+        for part in content.get("parts", [])
+        if "functionResponse" in part or "function_response" in part
+    )
+
+
+def _run_scripted_tool_attribution_case(
+    span_exporter,
+    case_name,
+    scripted_responses,
+    tools,
+    expected_call_ids,
+    expected_request_count,
+    expected_function_response_counts,
+):
+    """Exercise real Google GenAI automatic function calling over a scripted HTTP transport.
+
+    The SDK performs the requests, retry handling, tool dispatch, and follow-up
+    generations. Only the HTTP responses are scripted, making multi-call,
+    multi-generation, and transient-retry behavior deterministic and offline.
+    """
+    import json
+
+    import httpx
+    from google import genai
+    from google.genai import types
+
+    responses = list(scripted_responses)
+    request_bodies = []
+
+    def handle_request(request):
+        request_bodies.append(json.loads(request.content))
+        if not responses:
+            raise AssertionError(f"{case_name}: SDK made more HTTP requests than the fixture provides")
+        status_code, payload = responses.pop(0)
+        return httpx.Response(status_code, json=payload, request=request)
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handle_request))
+    client = genai.Client(
+        api_key="mock-key",
+        http_options=types.HttpOptions(
+            api_version="v1beta",
+            httpx_client=http_client,
+            retry_options=types.HttpRetryOptions(
+                attempts=2,
+                initial_delay=0,
+                max_delay=0,
+                exp_base=1,
+                jitter=0,
+                http_status_codes=[503],
+            ),
+        ),
+    )
+    observed_tool_calls = []
+    first_span = len(span_exporter.get_finished_spans())
+    try:
+        with (
+            _reference_tracer.start_as_current_span("google_genai generate_content"),
+            _patch_automatic_function_calling(observed_tool_calls=observed_tool_calls),
+        ):
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=f"Run the {case_name} attribution scenario.",
+                config=types.GenerateContentConfig(
+                    tools=tools,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                        maximum_remote_calls=5
+                    ),
+                ),
+            )
+        assert response.candidates and response.text
+        _assert_real_tool_call_attribution(span_exporter, first_span, observed_tool_calls)
+    finally:
+        http_client.close()
+
+    actual_call_ids = [call_id for call_id, _ in observed_tool_calls]
+    assert actual_call_ids == expected_call_ids, (
+        f"{case_name}: expected tool calls {expected_call_ids}, observed {actual_call_ids}"
+    )
+    assert not responses, f"{case_name}: SDK did not consume every scripted HTTP response"
+    assert len(request_bodies) == expected_request_count, (
+        f"{case_name}: expected {expected_request_count} HTTP requests, observed {len(request_bodies)}"
+    )
+    actual_function_response_counts = [
+        _function_response_count(body) for body in request_bodies[1:]
+    ]
+    assert actual_function_response_counts == expected_function_response_counts, (
+        f"{case_name}: expected function-response history {expected_function_response_counts}, "
+        f"observed {actual_function_response_counts}"
+    )
+    print(f"    -> {case_name}: exact tool-call attribution validated")
+
+
+def run_tool_attribution_conformance_checks(span_exporter):
+    """Cover shared-generation, split-generation, and retry attribution using the real SDK."""
+    from google import genai
+
+    def get_weather(location: str) -> str:
+        """Get the current weather."""
+        return f"Sunny in {location}"
+
+    def get_forecast(location: str) -> str:
+        """Get the weather forecast."""
+        return f"Clear skies in {location}"
+
+    tools = [get_weather, get_forecast]
+    final_response = _scripted_text_response("resp-final")
+
+    # Both calls are returned in one model response and must link to that same generation.
+    _run_scripted_tool_attribution_case(
+        span_exporter,
+        "two_calls_one_generation",
+        [
+            (200, _scripted_function_call_response(
+                [("call-weather-001", "get_weather"), ("call-forecast-001", "get_forecast")],
+                "resp-shared",
+            )),
+            (200, final_response),
+        ],
+        tools,
+        ["call-weather-001", "call-forecast-001"],
+        2,
+        [2],
+    )
+
+    # Calls returned by separate model responses must retain their distinct targets.
+    _run_scripted_tool_attribution_case(
+        span_exporter,
+        "two_calls_two_generations",
+        [
+            (200, _scripted_function_call_response([("call-weather-002", "get_weather")], "resp-first")),
+            (200, _scripted_function_call_response([("call-forecast-002", "get_forecast")], "resp-second")),
+            (200, final_response),
+        ],
+        tools,
+        ["call-weather-002", "call-forecast-002"],
+        3,
+        [1, 2],
+    )
+
+    # A transient 503 is retried by the SDK before the first successful generation.
+    _run_scripted_tool_attribution_case(
+        span_exporter,
+        "tool_call_after_503_retry",
+        [
+            (
+                503,
+                {"error": {"code": 503, "message": "Transient service unavailable", "status": "UNAVAILABLE"}},
+            ),
+            (200, _scripted_function_call_response([("call-weather-003", "get_weather")], "resp-after-retry")),
+            (200, final_response),
+        ],
+        [get_weather],
+        ["call-weather-003"],
+        3,
+        [0, 1],
+    )
+
 def run_chat_multimodal():
     """Scenario: multimodal (text + image + audio) input, per-modality usage."""
     from google import genai
@@ -1048,6 +1253,7 @@ def main():
     first_span = len(span_exporter.get_finished_spans())
     expected_calls = run_chat_tool_call(fail=True)
     _assert_real_tool_call_attribution(span_exporter, first_span, expected_calls)
+    run_tool_attribution_conformance_checks(span_exporter)
     run_chat_multimodal()
     run_generate_media()
     run_chat_streaming()
