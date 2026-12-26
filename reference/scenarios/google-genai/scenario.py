@@ -889,8 +889,6 @@ def _run_scripted_tool_attribution_case(
 
 def run_tool_attribution_conformance_checks(span_exporter):
     """Cover shared-generation, split-generation, and retry attribution using the real SDK."""
-    from google import genai
-
     def get_weather(location: str) -> str:
         """Get the current weather."""
         return f"Sunny in {location}"
